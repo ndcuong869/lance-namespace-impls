@@ -7,7 +7,7 @@
 
     <groupId>org.lance</groupId>
     <artifactId>lance-namespace-impls-root</artifactId>
-    <version>0.2.0</version>
+    <version>0.2.1</version>
     <packaging>pom</packaging>
 
     <name>${project.artifactId}</name>
@@ -63,8 +63,8 @@
         <junit-version>5.8.2</junit-version>
 
         <spotless.skip>false</spotless.skip>
-        <spotless.version>2.30.0</spotless.version>
-        <spotless.java.googlejavaformat.version>1.15.0</spotless.java.googlejavaformat.version>
+        <spotless.version>2.40.0</spotless.version>
+        <spotless.java.googlejavaformat.version>1.19.2</spotless.java.googlejavaformat.version>
         <spotless.delimiter>package</spotless.delimiter>
         <spotless.license.header>
             /*

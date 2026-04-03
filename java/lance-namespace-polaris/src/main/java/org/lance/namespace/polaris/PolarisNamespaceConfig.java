@@ -24,6 +24,9 @@ public class PolarisNamespaceConfig {
   public static final String POLARIS_CONNECT_TIMEOUT = "connect_timeout";
   public static final String POLARIS_READ_TIMEOUT = "read_timeout";
   public static final String POLARIS_MAX_RETRIES = "max_retries";
+  public static final String POLARIS_REALM = "realm";
+  public static final String POLARIS_REALM_HEADER = "realm_header";
+  public static final String DEFAULT_REALM_HEADER = "Polaris-Realm";
 
   private static final int DEFAULT_CONNECT_TIMEOUT = 10000; // 10 seconds
   private static final int DEFAULT_READ_TIMEOUT = 30000; // 30 seconds
@@ -31,6 +34,8 @@ public class PolarisNamespaceConfig {
 
   private final String endpoint;
   private final String authToken;
+  private final String realm;
+  private final String realmHeader;
   private final int connectTimeout;
   private final int readTimeout;
   private final int maxRetries;
@@ -38,6 +43,8 @@ public class PolarisNamespaceConfig {
   public PolarisNamespaceConfig(Map<String, String> properties) {
     this.endpoint = getRequiredProperty(properties, POLARIS_ENDPOINT);
     this.authToken = properties.get(POLARIS_AUTH_TOKEN);
+    this.realm = properties.get(POLARIS_REALM);
+    this.realmHeader = properties.getOrDefault(POLARIS_REALM_HEADER, DEFAULT_REALM_HEADER);
     this.connectTimeout =
         Integer.parseInt(
             properties.getOrDefault(
@@ -86,6 +93,14 @@ public class PolarisNamespaceConfig {
 
   public String getAuthToken() {
     return authToken;
+  }
+
+  public String getRealm() {
+    return realm;
+  }
+
+  public String getRealmHeader() {
+    return realmHeader;
   }
 
   public int getConnectTimeout() {
