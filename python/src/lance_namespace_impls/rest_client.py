@@ -64,6 +64,7 @@ class RestClient:
         connect_timeout: int = 10000,
         read_timeout: int = 30000,
         max_retries: int = 3,
+        auth_token_supplier: Optional[Callable[[], str]] = None,
     ):
         """
         Initialize the REST client.
@@ -74,11 +75,14 @@ class RestClient:
             connect_timeout: Connection timeout in milliseconds (default: 10000)
             read_timeout: Read timeout in milliseconds (default: 30000)
             max_retries: Maximum number of retry attempts (default: 3)
+            auth_token_supplier: Optional callable that returns the current auth token.
+                                Enables dynamic token refresh for OAuth2 flows.
         """
         self.base_url = base_url.rstrip("/")
         self.headers = headers.copy() if headers else {}
         self.headers.setdefault("Content-Type", "application/json")
         self.headers.setdefault("Accept", "application/json")
+        self.auth_token_supplier = auth_token_supplier
 
         timeout = urllib3.Timeout(
             connect=connect_timeout / 1000, read=read_timeout / 1000
@@ -112,9 +116,16 @@ class RestClient:
                 body_dict = body
             body_data = json.dumps(body_dict).encode("utf-8")
 
+        # Build headers with dynamic auth token if supplier is configured
+        headers = self.headers.copy()
+        if self.auth_token_supplier:
+            token = self.auth_token_supplier()
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+
         try:
             response = self.http.request(
-                method, url, headers=self.headers, body=body_data
+                method, url, headers=headers, body=body_data
             )
 
             if response.status >= 400:

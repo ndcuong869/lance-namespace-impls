@@ -42,6 +42,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /**
  * A reusable REST client for making HTTP requests to REST APIs.
@@ -82,6 +83,7 @@ public class RestClient implements Closeable {
 
   private final String baseUrl;
   private final Map<String, String> defaultHeaders;
+  private final Supplier<String> authTokenSupplier;
   private final CloseableHttpClient httpClient;
   private final ObjectMapper objectMapper;
   private final int maxRetries;
@@ -93,6 +95,7 @@ public class RestClient implements Closeable {
             ? builder.baseUrl.substring(0, builder.baseUrl.length() - 1)
             : builder.baseUrl;
     this.defaultHeaders = new HashMap<>(builder.defaultHeaders);
+    this.authTokenSupplier = builder.authTokenSupplier;
     this.maxRetries = builder.maxRetries;
     this.retryDelayMs = builder.retryDelayMs;
 
@@ -233,6 +236,14 @@ public class RestClient implements Closeable {
       throws RestClientException {
     defaultHeaders.forEach(request::addHeader);
 
+    // Add auth token from supplier if available (for dynamic token refresh)
+    if (authTokenSupplier != null) {
+      String token = authTokenSupplier.get();
+      if (token != null && !token.isEmpty()) {
+        request.setHeader("Authorization", "Bearer " + token);
+      }
+    }
+
     if (body != null) {
       try {
         String jsonBody = objectMapper.writeValueAsString(body);
@@ -324,6 +335,7 @@ public class RestClient implements Closeable {
   public static class Builder {
     private String baseUrl;
     private final Map<String, String> defaultHeaders = new HashMap<>();
+    private Supplier<String> authTokenSupplier;
     private int maxConnections = DEFAULT_MAX_CONNECTIONS;
     private int maxConnectionsPerRoute = DEFAULT_MAX_CONNECTIONS_PER_ROUTE;
     private int connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS;
@@ -351,6 +363,21 @@ public class RestClient implements Closeable {
       if (token != null && !token.isEmpty()) {
         this.defaultHeaders.put("Authorization", "Bearer " + token);
       }
+      return this;
+    }
+
+    /**
+     * Sets a supplier for dynamic authentication tokens. The supplier will be called before each
+     * request to get the current valid token. This enables automatic token refresh scenarios.
+     *
+     * <p>If both a static token (via {@link #authToken(String)}) and a supplier are set, the
+     * supplier takes precedence.
+     *
+     * @param tokenSupplier a supplier that returns the current valid auth token
+     * @return this builder
+     */
+    public Builder authTokenSupplier(Supplier<String> tokenSupplier) {
+      this.authTokenSupplier = tokenSupplier;
       return this;
     }
 

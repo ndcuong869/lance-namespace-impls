@@ -56,6 +56,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /** Polaris Catalog namespace implementation for Lance. */
 public class PolarisNamespace implements LanceNamespace, Closeable {
@@ -65,6 +66,8 @@ public class PolarisNamespace implements LanceNamespace, Closeable {
 
   private PolarisNamespaceConfig config;
   private RestClient restClient;
+  private PolarisTokenManager tokenManager;
+  private Supplier<String> tokenSupplier;
   private BufferAllocator allocator;
 
   public PolarisNamespace() {}
@@ -74,6 +77,39 @@ public class PolarisNamespace implements LanceNamespace, Closeable {
     this.allocator = allocator;
     this.config = new PolarisNamespaceConfig(configProperties);
 
+    // Set up authentication - either static token or client credentials
+    if (config.useClientCredentials()) {
+      this.tokenManager =
+          new PolarisTokenManager(
+              config.getEndpoint(),
+              config.getClientId(),
+              config.getClientSecret(),
+              config.getScope(),
+              config.getConnectTimeout(),
+              config.getReadTimeout(),
+              config.getTokenRefreshBufferSeconds());
+      this.tokenSupplier =
+          () -> {
+            try {
+              return tokenManager.getToken();
+            } catch (PolarisTokenException e) {
+              throw new InternalException("Failed to obtain access token: " + e.getMessage(), e);
+            }
+          };
+      LOG.info("Initialized Polaris namespace with client credentials authentication");
+    } else if (config.getAuthToken() != null) {
+      this.tokenSupplier = () -> config.getAuthToken();
+      LOG.info("Initialized Polaris namespace with static token authentication");
+    } else {
+      this.tokenSupplier = null;
+      LOG.warn("Initialized Polaris namespace without authentication");
+    }
+
+    this.restClient = createRestClient();
+    LOG.info("Initialized Polaris namespace with endpoint: {}", config.getEndpoint());
+  }
+
+  private RestClient createRestClient() {
     RestClient.Builder clientBuilder =
         RestClient.builder()
             .baseUrl(config.getFullApiUrl())
@@ -81,16 +117,16 @@ public class PolarisNamespace implements LanceNamespace, Closeable {
             .readTimeout(config.getReadTimeout(), TimeUnit.MILLISECONDS)
             .maxRetries(config.getMaxRetries());
 
-    if (config.getAuthToken() != null) {
-      clientBuilder.authToken(config.getAuthToken());
+    // Use token supplier for dynamic token refresh (client credentials flow)
+    if (tokenSupplier != null) {
+      clientBuilder.authTokenSupplier(tokenSupplier);
     }
 
     if (config.getRealm() != null) {
       clientBuilder.header(config.getRealmHeader(), config.getRealm());
     }
 
-    this.restClient = clientBuilder.build();
-    LOG.info("Initialized Polaris namespace with endpoint: {}", config.getEndpoint());
+    return clientBuilder.build();
   }
 
   @Override
@@ -447,6 +483,9 @@ public class PolarisNamespace implements LanceNamespace, Closeable {
   public void close() throws IOException {
     if (restClient != null) {
       restClient.close();
+    }
+    if (tokenManager != null) {
+      tokenManager.close();
     }
   }
 }
