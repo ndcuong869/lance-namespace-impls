@@ -103,6 +103,102 @@ class TestPolarisNamespaceConfig(unittest.TestCase):
             config.get_full_api_url(), "https://polaris.example.com/api/catalog"
         )
 
+    def test_config_with_client_credentials(self):
+        """Test configuration with client credentials."""
+        properties = {
+            "polaris.endpoint": "https://polaris.example.com",
+            "polaris.client_id": "test-client-id",
+            "polaris.client_secret": "test-client-secret",
+        }
+
+        config = PolarisNamespaceConfig(properties)
+
+        self.assertEqual(config.client_id, "test-client-id")
+        self.assertEqual(config.client_secret, "test-client-secret")
+        self.assertEqual(config.scope, "PRINCIPAL_ROLE:ALL")  # default scope
+        self.assertTrue(config.use_client_credentials())
+
+    def test_config_with_client_credentials_and_custom_scope(self):
+        """Test configuration with client credentials and custom scope."""
+        properties = {
+            "polaris.endpoint": "https://polaris.example.com",
+            "polaris.client_id": "test-client-id",
+            "polaris.client_secret": "test-client-secret",
+            "polaris.scope": "CUSTOM_SCOPE",
+        }
+
+        config = PolarisNamespaceConfig(properties)
+
+        self.assertEqual(config.scope, "CUSTOM_SCOPE")
+
+    def test_config_with_token_refresh_buffer(self):
+        """Test configuration with custom token refresh buffer."""
+        properties = {
+            "polaris.endpoint": "https://polaris.example.com",
+            "polaris.client_id": "test-client-id",
+            "polaris.client_secret": "test-client-secret",
+            "polaris.token_refresh_buffer_seconds": "120",
+        }
+
+        config = PolarisNamespaceConfig(properties)
+
+        self.assertEqual(config.token_refresh_buffer_seconds, 120)
+
+    def test_config_token_refresh_buffer_minimum(self):
+        """Test that token refresh buffer respects minimum value."""
+        properties = {
+            "polaris.endpoint": "https://polaris.example.com",
+            "polaris.client_id": "test-client-id",
+            "polaris.client_secret": "test-client-secret",
+            "polaris.token_refresh_buffer_seconds": "5",  # below minimum
+        }
+
+        config = PolarisNamespaceConfig(properties)
+
+        # Should be clamped to minimum of 10 seconds
+        self.assertGreaterEqual(config.token_refresh_buffer_seconds, 10)
+
+    def test_config_client_credentials_missing_secret(self):
+        """Test that config fails when client_id is provided without client_secret."""
+        properties = {
+            "polaris.endpoint": "https://polaris.example.com",
+            "polaris.client_id": "test-client-id",
+        }
+
+        with self.assertRaises(ValueError) as context:
+            PolarisNamespaceConfig(properties)
+
+        self.assertIn("client_id", str(context.exception))
+        self.assertIn("client_secret", str(context.exception))
+
+    def test_config_client_credentials_missing_id(self):
+        """Test that config fails when client_secret is provided without client_id."""
+        properties = {
+            "polaris.endpoint": "https://polaris.example.com",
+            "polaris.client_secret": "test-client-secret",
+        }
+
+        with self.assertRaises(ValueError) as context:
+            PolarisNamespaceConfig(properties)
+
+        self.assertIn("client_id", str(context.exception))
+        self.assertIn("client_secret", str(context.exception))
+
+    def test_config_both_auth_methods_raises_error(self):
+        """Test that config fails when both auth_token and client_credentials are provided."""
+        properties = {
+            "polaris.endpoint": "https://polaris.example.com",
+            "polaris.auth_token": "test-token",
+            "polaris.client_id": "test-client-id",
+            "polaris.client_secret": "test-client-secret",
+        }
+
+        with self.assertRaises(ValueError) as context:
+            PolarisNamespaceConfig(properties)
+
+        self.assertIn("auth_token", str(context.exception))
+        self.assertIn("client_id", str(context.exception))
+
 
 class TestPolarisNamespace(unittest.TestCase):
     """Test Polaris namespace implementation."""

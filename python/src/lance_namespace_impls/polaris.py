@@ -4,7 +4,7 @@ Polaris Catalog namespace implementation for Lance.
 
 import logging
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from lance.namespace import LanceNamespace
 from lance_namespace_urllib3_client.models import (
@@ -36,6 +36,10 @@ from lance_namespace_impls.rest_client import (
     TableAlreadyExistsException,
     TableNotFoundException,
 )
+from lance_namespace_impls.polaris_token_manager import (
+    PolarisTokenManager,
+    PolarisTokenException,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +50,10 @@ class PolarisNamespaceConfig:
 
     ENDPOINT = "polaris.endpoint"
     AUTH_TOKEN = "polaris.auth_token"
+    CLIENT_ID = "polaris.client_id"
+    CLIENT_SECRET = "polaris.client_secret"
+    SCOPE = "polaris.scope"
+    TOKEN_REFRESH_BUFFER_SECONDS = "polaris.token_refresh_buffer_seconds"
     CONNECT_TIMEOUT = "polaris.connect_timeout_millis"
     READ_TIMEOUT = "polaris.read_timeout_millis"
     MAX_RETRIES = "polaris.max_retries"
@@ -53,9 +61,16 @@ class PolarisNamespaceConfig:
     REALM = "polaris.realm"
     REALM_HEADER = "polaris.realm_header"
     DEFAULT_REALM_HEADER = "Polaris-Realm"
+    DEFAULT_SCOPE = "PRINCIPAL_ROLE:ALL"
+    DEFAULT_TOKEN_REFRESH_BUFFER_SECONDS = 60
+    MIN_TOKEN_REFRESH_BUFFER_SECONDS = 10
 
     endpoint: str
     auth_token: Optional[str] = None
+    client_id: Optional[str] = None
+    client_secret: Optional[str] = None
+    scope: str = DEFAULT_SCOPE
+    token_refresh_buffer_seconds: int = DEFAULT_TOKEN_REFRESH_BUFFER_SECONDS
     realm: Optional[str] = None
     realm_header: str = DEFAULT_REALM_HEADER
     connect_timeout: int = 10000
@@ -69,12 +84,47 @@ class PolarisNamespaceConfig:
             raise ValueError(f"Required property {self.ENDPOINT} is not set")
 
         self.auth_token = properties.get(self.AUTH_TOKEN)
+        self.client_id = properties.get(self.CLIENT_ID)
+        self.client_secret = properties.get(self.CLIENT_SECRET)
+        self.scope = properties.get(self.SCOPE, self.DEFAULT_SCOPE)
+        self.token_refresh_buffer_seconds = max(
+            int(properties.get(self.TOKEN_REFRESH_BUFFER_SECONDS, str(self.DEFAULT_TOKEN_REFRESH_BUFFER_SECONDS))),
+            self.MIN_TOKEN_REFRESH_BUFFER_SECONDS,
+        )
         self.realm = properties.get(self.REALM)
         self.realm_header = properties.get(self.REALM_HEADER, self.DEFAULT_REALM_HEADER)
         self.connect_timeout = int(properties.get(self.CONNECT_TIMEOUT, "10000"))
         self.read_timeout = int(properties.get(self.READ_TIMEOUT, "30000"))
         self.max_retries = int(properties.get(self.MAX_RETRIES, "3"))
         self.root = properties.get(self.ROOT, "/tmp/lance")
+
+        self._validate_config()
+
+    def _validate_config(self) -> None:
+        """Validate configuration settings."""
+        has_auth_token = self.auth_token is not None and self.auth_token.strip() != ""
+        has_client_credentials = (
+            self.client_id is not None and self.client_id.strip() != ""
+            and self.client_secret is not None and self.client_secret.strip() != ""
+        )
+
+        # If one of client_id/client_secret is provided, both must be
+        if (self.client_id and self.client_id.strip()) or (self.client_secret and self.client_secret.strip()):
+            if not has_client_credentials:
+                raise ValueError(
+                    f"Both {self.CLIENT_ID} and {self.CLIENT_SECRET} "
+                    "must be provided for client credentials authentication"
+                )
+
+        if has_auth_token and has_client_credentials:
+            raise ValueError(
+                f"Cannot specify both {self.AUTH_TOKEN} and {self.CLIENT_ID}/"
+                f"{self.CLIENT_SECRET}. Please use only one authentication method."
+            )
+
+    def use_client_credentials(self) -> bool:
+        """Check if client credentials authentication is configured."""
+        return self.client_id is not None and self.client_id.strip() != ""
 
     def get_full_api_url(self) -> str:
         """Get the full API URL for Polaris catalog operations."""
@@ -90,23 +140,53 @@ class PolarisNamespace(LanceNamespace):
     def __init__(self, **properties):
         """Initialize Polaris namespace with configuration properties."""
         self.config = PolarisNamespaceConfig(properties)
+        self.token_manager: Optional[PolarisTokenManager] = None
+        self.token_supplier: Optional[Callable[[], str]] = None
 
+        # Set up authentication - either static token or client credentials
+        if self.config.use_client_credentials():
+            self.token_manager = PolarisTokenManager(
+                base_url=self.config.endpoint,
+                client_id=self.config.client_id,
+                client_secret=self.config.client_secret,
+                scope=self.config.scope,
+                connect_timeout=self.config.connect_timeout,
+                read_timeout=self.config.read_timeout,
+                refresh_buffer_seconds=self.config.token_refresh_buffer_seconds,
+            )
+            self.token_supplier = self._get_token_from_manager
+            logger.info("Initialized Polaris namespace with client credentials authentication")
+        elif self.config.auth_token:
+            self.token_supplier = lambda: self.config.auth_token
+            logger.info("Initialized Polaris namespace with static token authentication")
+        else:
+            logger.warning("Initialized Polaris namespace without authentication")
+
+        self.rest_client = self._create_rest_client()
+        logger.info(
+            f"Initialized Polaris namespace with endpoint: {self.config.endpoint}"
+        )
+
+    def _get_token_from_manager(self) -> str:
+        """Get token from token manager, handling exceptions."""
+        try:
+            return self.token_manager.get_token()
+        except PolarisTokenException as e:
+            raise InternalException(f"Failed to obtain access token: {e}") from e
+
+    def _create_rest_client(self) -> RestClient:
+        """Create REST client with dynamic authentication."""
         headers = {}
-        if self.config.auth_token:
-            headers["Authorization"] = f"Bearer {self.config.auth_token}"
         if self.config.realm:
             headers[self.config.realm_header] = self.config.realm
 
-        self.rest_client = RestClient(
+        return RestClient(
             base_url=self.config.get_full_api_url(),
             headers=headers,
             connect_timeout=self.config.connect_timeout,
             read_timeout=self.config.read_timeout,
             max_retries=self.config.max_retries,
-        )
-
-        logger.info(
-            f"Initialized Polaris namespace with endpoint: {self.config.endpoint}"
+            auth_token_supplier=self.token_supplier,
         )
 
     def namespace_id(self) -> str:
@@ -449,6 +529,8 @@ class PolarisNamespace(LanceNamespace):
         """Close the namespace connection."""
         if self.rest_client:
             self.rest_client.close()
+        if self.token_manager:
+            self.token_manager.close()
 
     def _parse_identifier(self, identifier: List[str]) -> List[str]:
         """Parse identifier list."""

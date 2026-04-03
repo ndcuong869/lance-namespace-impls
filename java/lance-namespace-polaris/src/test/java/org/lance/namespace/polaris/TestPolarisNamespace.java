@@ -158,6 +158,77 @@ public class TestPolarisNamespace {
   }
 
   @Test
+  public void testInitializeWithClientCredentials() {
+    // Test initialization with client credentials
+    Map<String, String> clientCredsConfig = new HashMap<>();
+    clientCredsConfig.put("endpoint", "http://localhost:8182");
+    clientCredsConfig.put("client_id", "test-client-id");
+    clientCredsConfig.put("client_secret", "test-client-secret");
+
+    PolarisNamespace ns = new PolarisNamespace();
+    // Should not throw - will fail on token fetch but that's expected without server
+    assertThatThrownBy(() -> ns.initialize(clientCredsConfig, allocator))
+        .isInstanceOf(Exception.class);
+  }
+
+  @Test
+  public void testInitializeWithClientCredentialsAndCustomScope() {
+    // Test initialization with client credentials and custom scope
+    Map<String, String> clientCredsConfig = new HashMap<>();
+    clientCredsConfig.put("endpoint", "http://localhost:8182");
+    clientCredsConfig.put("client_id", "test-client-id");
+    clientCredsConfig.put("client_secret", "test-client-secret");
+    clientCredsConfig.put("scope", "CUSTOM_SCOPE");
+
+    // Verify config is valid (will fail on token fetch without server)
+    PolarisNamespaceConfig config = new PolarisNamespaceConfig(clientCredsConfig);
+    assertThat(config.getClientId()).isEqualTo("test-client-id");
+    assertThat(config.getClientSecret()).isEqualTo("test-client-secret");
+    assertThat(config.getScope()).isEqualTo("CUSTOM_SCOPE");
+    assertThat(config.useClientCredentials()).isTrue();
+  }
+
+  @Test
+  public void testInitializeWithClientCredentialsMissingSecret() {
+    Map<String, String> badConfig = new HashMap<>();
+    badConfig.put("endpoint", "http://localhost:8182");
+    badConfig.put("client_id", "test-client-id");
+    // Missing client_secret
+
+    assertThatThrownBy(() -> new PolarisNamespaceConfig(badConfig))
+        .isInstanceOf(LanceNamespaceException.class)
+        .hasMessageContaining("client_id")
+        .hasMessageContaining("client_secret");
+  }
+
+  @Test
+  public void testInitializeWithClientCredentialsMissingId() {
+    Map<String, String> badConfig = new HashMap<>();
+    badConfig.put("endpoint", "http://localhost:8182");
+    badConfig.put("client_secret", "test-client-secret");
+    // Missing client_id
+
+    assertThatThrownBy(() -> new PolarisNamespaceConfig(badConfig))
+        .isInstanceOf(LanceNamespaceException.class)
+        .hasMessageContaining("client_id")
+        .hasMessageContaining("client_secret");
+  }
+
+  @Test
+  public void testInitializeWithBothAuthMethods() {
+    Map<String, String> badConfig = new HashMap<>();
+    badConfig.put("endpoint", "http://localhost:8182");
+    badConfig.put("auth_token", "test-token");
+    badConfig.put("client_id", "test-client-id");
+    badConfig.put("client_secret", "test-client-secret");
+
+    assertThatThrownBy(() -> new PolarisNamespaceConfig(badConfig))
+        .isInstanceOf(LanceNamespaceException.class)
+        .hasMessageContaining("auth_token")
+        .hasMessageContaining("client_id");
+  }
+
+  @Test
   public void testCreateNamespace() throws IOException {
     PolarisModels.NamespaceResponse mockResponse = new PolarisModels.NamespaceResponse();
     mockResponse.setNamespace(Arrays.asList("test_catalog", "schema1"));
