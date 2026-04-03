@@ -85,6 +85,10 @@ public class PolarisNamespace implements LanceNamespace, Closeable {
       clientBuilder.authToken(config.getAuthToken());
     }
 
+    if (config.getRealm() != null) {
+      clientBuilder.header(config.getRealmHeader(), config.getRealm());
+    }
+
     this.restClient = clientBuilder.build();
     LOG.info("Initialized Polaris namespace with endpoint: {}", config.getEndpoint());
   }

@@ -50,9 +50,14 @@ class PolarisNamespaceConfig:
     READ_TIMEOUT = "polaris.read_timeout_millis"
     MAX_RETRIES = "polaris.max_retries"
     ROOT = "polaris.root"
+    REALM = "polaris.realm"
+    REALM_HEADER = "polaris.realm_header"
+    DEFAULT_REALM_HEADER = "Polaris-Realm"
 
     endpoint: str
     auth_token: Optional[str] = None
+    realm: Optional[str] = None
+    realm_header: str = DEFAULT_REALM_HEADER
     connect_timeout: int = 10000
     read_timeout: int = 30000
     max_retries: int = 3
@@ -64,6 +69,8 @@ class PolarisNamespaceConfig:
             raise ValueError(f"Required property {self.ENDPOINT} is not set")
 
         self.auth_token = properties.get(self.AUTH_TOKEN)
+        self.realm = properties.get(self.REALM)
+        self.realm_header = properties.get(self.REALM_HEADER, self.DEFAULT_REALM_HEADER)
         self.connect_timeout = int(properties.get(self.CONNECT_TIMEOUT, "10000"))
         self.read_timeout = int(properties.get(self.READ_TIMEOUT, "30000"))
         self.max_retries = int(properties.get(self.MAX_RETRIES, "3"))
@@ -87,6 +94,8 @@ class PolarisNamespace(LanceNamespace):
         headers = {}
         if self.config.auth_token:
             headers["Authorization"] = f"Bearer {self.config.auth_token}"
+        if self.config.realm:
+            headers[self.config.realm_header] = self.config.realm
 
         self.rest_client = RestClient(
             base_url=self.config.get_full_api_url(),

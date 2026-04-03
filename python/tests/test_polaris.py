@@ -54,9 +54,36 @@ class TestPolarisNamespaceConfig(unittest.TestCase):
 
         self.assertEqual(config.root, "/tmp/lance")
         self.assertIsNone(config.auth_token)
+        self.assertIsNone(config.realm)
+        self.assertEqual(config.realm_header, "Polaris-Realm")
         self.assertEqual(config.connect_timeout, 10000)
         self.assertEqual(config.read_timeout, 30000)
         self.assertEqual(config.max_retries, 3)
+
+    def test_config_with_realm(self):
+        """Test configuration with realm."""
+        properties = {
+            "polaris.endpoint": "https://polaris.example.com",
+            "polaris.realm": "realm-external",
+        }
+
+        config = PolarisNamespaceConfig(properties)
+
+        self.assertEqual(config.realm, "realm-external")
+        self.assertEqual(config.realm_header, "Polaris-Realm")
+
+    def test_config_with_custom_realm_header(self):
+        """Test configuration with custom realm header."""
+        properties = {
+            "polaris.endpoint": "https://polaris.example.com",
+            "polaris.realm": "realm-mixed",
+            "polaris.realm_header": "X-Custom-Realm",
+        }
+
+        config = PolarisNamespaceConfig(properties)
+
+        self.assertEqual(config.realm, "realm-mixed")
+        self.assertEqual(config.realm_header, "X-Custom-Realm")
 
     def test_config_missing_endpoint(self):
         """Test configuration fails without endpoint."""
@@ -98,6 +125,45 @@ class TestPolarisNamespace(unittest.TestCase):
 
         self.assertIn("PolarisNamespace", ns_id)
         self.assertIn("polaris.example.com", ns_id)
+
+    @patch("lance_namespace_impls.polaris.RestClient")
+    def test_namespace_with_realm_header(self, mock_rest_client_class):
+        """Test namespace initialization with realm header."""
+        mock_client = MagicMock()
+        mock_rest_client_class.return_value = mock_client
+
+        properties = {
+            "polaris.endpoint": "https://polaris.example.com",
+            "polaris.realm": "realm-external",
+        }
+
+        namespace = PolarisNamespace(**properties)
+
+        # Verify RestClient was called with the realm header
+        mock_rest_client_class.assert_called_once()
+        call_kwargs = mock_rest_client_class.call_args.kwargs
+        self.assertIn("Polaris-Realm", call_kwargs["headers"])
+        self.assertEqual(call_kwargs["headers"]["Polaris-Realm"], "realm-external")
+
+    @patch("lance_namespace_impls.polaris.RestClient")
+    def test_namespace_with_custom_realm_header(self, mock_rest_client_class):
+        """Test namespace initialization with custom realm header."""
+        mock_client = MagicMock()
+        mock_rest_client_class.return_value = mock_client
+
+        properties = {
+            "polaris.endpoint": "https://polaris.example.com",
+            "polaris.realm": "realm-mixed",
+            "polaris.realm_header": "X-Custom-Realm",
+        }
+
+        namespace = PolarisNamespace(**properties)
+
+        # Verify RestClient was called with the custom realm header
+        mock_rest_client_class.assert_called_once()
+        call_kwargs = mock_rest_client_class.call_args.kwargs
+        self.assertIn("X-Custom-Realm", call_kwargs["headers"])
+        self.assertEqual(call_kwargs["headers"]["X-Custom-Realm"], "realm-mixed")
 
     @patch("lance_namespace_impls.polaris.RestClient")
     def test_list_namespaces_catalog_level(self, mock_rest_client_class):

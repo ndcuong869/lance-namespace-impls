@@ -111,6 +111,53 @@ public class TestPolarisNamespace {
   }
 
   @Test
+  public void testInitializeWithRealm() {
+    // Test initialization with realm configuration
+    Map<String, String> realmConfig = new HashMap<>();
+    realmConfig.put("endpoint", "http://localhost:8182");
+    realmConfig.put("auth_token", "test-token");
+    realmConfig.put("realm", "realm-external");
+
+    PolarisNamespace ns = new PolarisNamespace();
+    ns.initialize(realmConfig, allocator);
+
+    // Verify config was set correctly via reflection
+    try {
+      Field configField = PolarisNamespace.class.getDeclaredField("config");
+      configField.setAccessible(true);
+      PolarisNamespaceConfig config = (PolarisNamespaceConfig) configField.get(ns);
+      assertThat(config.getRealm()).isEqualTo("realm-external");
+      assertThat(config.getRealmHeader()).isEqualTo("Polaris-Realm");
+    } catch (Exception e) {
+      throw new RuntimeException(e);
+    }
+  }
+
+  @Test
+  public void testInitializeWithCustomRealmHeader() {
+    // Test initialization with custom realm header
+    Map<String, String> realmConfig = new HashMap<>();
+    realmConfig.put("endpoint", "http://localhost:8182");
+    realmConfig.put("auth_token", "test-token");
+    realmConfig.put("realm", "realm-mixed");
+    realmConfig.put("realm_header", "X-Custom-Realm");
+
+    PolarisNamespace ns = new PolarisNamespace();
+    ns.initialize(realmConfig, allocator);
+
+    // Verify config was set correctly via reflection
+    try {
+      Field configField = PolarisNamespace.class.getDeclaredField("config");
+      configField.setAccessible(true);
+      PolarisNamespaceConfig config = (PolarisNamespaceConfig) configField.get(ns);
+      assertThat(config.getRealm()).isEqualTo("realm-mixed");
+      assertThat(config.getRealmHeader()).isEqualTo("X-Custom-Realm");
+    } catch (Exception e) {
+      throw new RuntimeException(e);
+    }
+  }
+
+  @Test
   public void testCreateNamespace() throws IOException {
     PolarisModels.NamespaceResponse mockResponse = new PolarisModels.NamespaceResponse();
     mockResponse.setNamespace(Arrays.asList("test_catalog", "schema1"));
